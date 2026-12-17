@@ -246,6 +246,13 @@ def auth(request: Request):
         raise HTTPException(401, "Invalid access token")
 
 
+@app.get("/health")
+def health():
+    with db() as c:
+        c.execute("SELECT id FROM incidents LIMIT 1")
+    return {"status": "ok"}
+
+
 @app.get("/")
 def home():
     return FileResponse(

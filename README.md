@@ -74,3 +74,9 @@ curl -fsS http://127.0.0.1:8080/incidents \
 Run one process per database. RELAY_DB defaults to relay.sqlite3. Back up with SQLite's backup API. The worker polls every second and processes jobs serially. PORT defaults to 8080 and RELAY_HOST to loopback. Use a supervised process, restrictive filesystem permissions, encrypted storage and a private TLS proxy with request size and rate limits. This is a shared-token, single-team service without per-user audit attribution or high availability.
 
 Run `python -m unittest` against temporary databases. Tests simulate Hindsight outages and recovery. Check real provider access separately before relying on AI results.
+
+## Render deployment
+
+[Open the Render Blueprint](https://render.com/deploy?repo=https://github.com/shivasangeeth12/relay-incident-agent). The Starter instance and 1 GB persistent disk incur charges. Review the price before approving. Enter your Hindsight API base URL and key only in Render's secret fields. Use a dedicated relay-incidents bank. Retrieve the generated RELAY_TOKEN from the service's environment to unlock the dashboard. Keep it private. The /health endpoint checks database access only. Confirm Hindsight separately by recording a sanitized recovery, waiting for synchronization and investigating a related case.
+
+[See the incident walkthrough and pitch](docs/README.md)
