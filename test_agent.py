@@ -1,32 +1,78 @@
-import unittest,tempfile
-from pathlib import Path
+import tempfile, unittest
 from unittest.mock import Mock
+from fastapi.testclient import TestClient
 import agent as a
+
 
 class Test(unittest.TestCase):
     def setUp(self):
-        tmp=tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        a.db=Path(tmp.name)/"test.json"
-        a.client=None
-        self.row=dict(zip(a.fields,a.samples[0]))
+        a.DB = tmp.name + "/db"
+        a.TOKEN = "x" * 32
+        a.client = None
+        a.init()
+        self.api = TestClient(a.app, headers={"Authorization": "Bearer " + a.TOKEN})
+        self.data = {"service": "billing", "symptoms": "connection pool exhausted"}
+        self.fix = {
+            "runbook": "rollback",
+            "steps": "verify latency",
+            "cause": "leak",
+            "worked": True,
+        }
 
-    def test_learning(self):
-        self.assertIsNone(a.investigate(self.row)['pick'])
-        a.save(self.row)
-        self.assertEqual(a.investigate(self.row)['pick']['runbook'],'Pool recovery')
-        a.save(dict(self.row,worked=False))
-        self.assertIsNone(a.investigate(self.row)['pick'])
-        self.assertFalse(a.investigate(dict(self.row,symptoms='disk full'))['cases'])
+    def open(self):
+        return self.api.post("/incidents", json=self.data).json()["id"]
 
-    def test_hindsight(self):
-        a.client=Mock()
-        a.client.recall.return_value.results=[Mock(text='connection leak')]
-        a.client.reflect.return_value.text='inspect pool'
-        a.save(self.row)
-        a.client.retain.assert_called_once()
-        self.assertEqual(a.investigate(self.row)['advice'],'inspect pool')
+    def test_auth(self):
+        self.assertEqual(TestClient(a.app).get("/incidents").status_code, 401)
+        self.assertEqual(self.api.post("/incidents", json={}).status_code, 422)
 
-    def test_invalid(self):
-        with self.assertRaises(ValueError):
-            a.save(dict(self.row, cause=''))
+    def test_learn(self):
+        self.open()
+        self.api.post("/incidents/1/attempts", json=self.fix)
+        self.assertEqual(
+            self.api.post("/incidents/1/attempts", json=self.fix).status_code, 409
+        )
+        a.init()
+        self.open()
+        a.process()
+        self.assertEqual(a.detail(2)["plan"]["pick"]["runbook"], "rollback")
+        self.api.post("/incidents/2/attempts", json=dict(self.fix, worked=False))
+        a.process()
+        self.assertIsNone(a.detail(2)["plan"]["pick"])
+        self.assertFalse(a.detail(2)["closed"])
+
+    def test_webhook(self):
+        alert = dict(
+            status="firing",
+            labels={"service": "shop"},
+            fingerprint="abc",
+            startsAt="2026-01-01T00:00:00Z",
+        )
+        for _ in range(2):
+            self.assertEqual(
+                self.api.post("/alertmanager", json={"alerts": [alert]}).json()["ids"],
+                [1],
+            )
+        self.assertEqual(len(a.listing()["items"]), 1)
+
+    def test_recovery(self):
+        self.open()
+        self.api.post("/incidents/1/attempts", json=self.fix)
+        self.open()
+        a.client = Mock()
+        a.client.retain.side_effect = TimeoutError
+        a.client.recall.side_effect = TimeoutError
+        a.process()
+        self.assertTrue(a.detail(2)["retry"])
+        self.assertEqual(a.listing()["waiting"], 1)
+        with a.db() as c:
+            c.execute("UPDATE attempts SET retry=0")
+            c.execute("UPDATE incidents SET retry=0")
+        a.client.retain.side_effect = a.client.recall.side_effect = None
+        a.client.recall.return_value.results = [Mock(text="leak")]
+        a.client.reflect.return_value.text = "Check latency"
+        a.process()
+        self.assertEqual(a.listing()["waiting"], 0)
+        self.assertEqual(a.detail(2)["plan"]["advice"], "Check latency")

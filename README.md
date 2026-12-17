@@ -1,32 +1,76 @@
-# Relay — incident response agent
+# Relay | Incident response agent
 
-Use Python 3.10+ in this directory. Run `python agent.py --demo` and open http://127.0.0.1:8080. No dependencies are needed for the offline demo. Omit --demo for a blank log. Demo records are added only when the database file is absent.
+Relay accepts live alerts and operator reports, investigates them in the background, and records how responders restored service. Each incident has a persistent timeline. The dashboard shows Hindsight's assessment, recalled evidence, earlier failures and runbook results. Relay never runs commands against your infrastructure.
 
-## One-minute walkthrough
+## Run the service
 
-1. Investigate Checkout with “503 database pool exhausted”. Expand matching records. Pool recovery succeeded twice. Scaling increased database pressure.
-2. Investigate Search with “index lag”. Observe the lack of evidence.
-3. Expand Record a post-mortem. Enter “stalled consumer”, “Consumer recovery”, and “Inspect consumer offsets, request owner restart, verify lag drains”. Save as resolved. Relay immediately reassesses the same symptoms.
-4. Repeat with a failed outcome for the same runbook. A tie removes the local recommendation. Restart to verify persistence.
-
-## Enable Hindsight AI
-
-Create a dedicated bank in Hindsight. With a fresh database, run the following in a POSIX shell, replacing the URL and bank with your instance values. Supply HINDSIGHT_API_KEY via your environment for hosted use.
+Use Python 3.12 and a local persistent disk. Start from the repository root.
 
 ```sh
+python -m venv .venv
+. .venv/bin/activate
 python -m pip install -r requirements.txt
-export HINDSIGHT_URL=http://localhost:8888
-export HINDSIGHT_BANK=relay-demo
-export RELAY_DB=connected.json
-python agent.py --demo
+export RELAY_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+export RELAY_WEBHOOK_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+# Set HINDSIGHT_URL, HINDSIGHT_BANK and HINDSIGHT_API_KEY before starting for AI analysis.
+python agent.py
 ```
 
-Connected mode sends incident details to the configured service. Use sanitized data. Each post-mortem is retained under a unique document ID. Recall retrieves semantic evidence, including cases with different wording. Reflect uses this evidence to generate a hypothesis, checks, cautions and verification guidance. Review the assessment alongside the recalled facts. Indexing may take time. Offline records are not automatically backfilled. Keep each bank paired with its own local file.
+Open http://127.0.0.1:8080 and use the value of RELAY_TOKEN to unlock the workspace. Store tokens in a secret manager for restarts. The service starts empty. No records are loaded from the previous JSON prototype.
 
-Local ranking uses symptom token overlap (Jaccard) plus 0.35 for matching services. The ten closest overlapping records vote by exact runbook name. A strict majority of successes is required, then (successes + 1)/(attempts + 2) ranks candidates. These are historical counts, not predictions. Cross-service matches require extra review.
+## Configure Hindsight
 
-## Verification and scope
+Create a dedicated [Hindsight](https://hindsight.vectorize.io/) bank for this database. Set HINDSIGHT_URL to the API base URL for your instance, HINDSIGHT_BANK to the bank ID and HINDSIGHT_API_KEY to the server-side credential when required. Restart after changing settings. Never place secrets in the repository.
 
-Run `python -m unittest`. Hindsight calls are mocked in tests. For a live check, confirm the Hindsight indicator, inspect the bank for retained cases and check the assessment and evidence after a query.
+- Recall retrieves related incident evidence. Reflect uses it with current symptoms and action history to suggest diagnostic checks, recovery options, verification and escalation.
+- Retain writes each outcome with a stable document ID. Failed requests retry after 60 seconds. Queued work persists across restarts. Verify the unsynced count reaches zero and inspect retained outcomes in your bank. Indexing may lag. Click Reassess to refresh open cases.
+- Without a URL, Relay ranks local records and queues them for later synchronization. **Enabling Hindsight sends previously queued records and new incident data to that instance.** Sanitize all reports and alert annotations first. Use a separate database for data that must remain local.
 
-Local single-user prototype. No authentication, encrypted storage or automated remediation. Keep it on loopback. Treat all generated and recorded advice as untrusted. Confirm diagnosis, permissions and rollback plans before acting. A remote write and local save are not transactional. Check both stores before retrying interrupted saves. Keep incident files and credentials out of version control.
+## Workflow
+
+Open an incident. Review the evidence with the service owner before making changes. Record each attempted runbook, its outcome, cause and verification details. A failed action keeps the incident open and triggers another investigation. Verified recovery closes it. Automated recovery notifications alone do not confirm the cause.
+
+Local ranking uses the 20 closest same-service attempts with overlapping symptom tokens, ordered by Jaccard similarity. A runbook needs more successes than failures. Relay ranks eligible runbooks by (wins + 1) / (attempts + 2) and excludes actions already failed on this incident. These counts are historical evidence. Independently verify all AI suggestions.
+
+## Connect Prometheus Alertmanager
+
+Add this receiver to your Alertmanager configuration and route the relevant alerts to relay. Use an internal HTTPS reverse proxy reachable by Alertmanager. Store the RELAY_WEBHOOK_TOKEN value in the credentials file on the Alertmanager host. If unset, the webhook requires the full operator token.
+
+```yaml
+receivers:
+  - name: relay
+    webhook_configs:
+      - url: https://relay.example.org/alertmanager
+        send_resolved: false
+        max_alerts: 100
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /etc/alertmanager/relay-token
+```
+
+Firing alerts are deduplicated by fingerprint and startsAt. Supply service (or job), severity and alertname labels plus summary and description annotations. Keep groups within 100 alerts to prevent truncation.
+
+## Operator API
+
+All endpoints below require Authorization with Bearer RELAY_TOKEN. Use application/json for POST requests.
+
+```sh
+curl -fsS http://127.0.0.1:8080/incidents \
+  -H "Authorization: Bearer $RELAY_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"service":"payments","symptoms":"Connection pool exhausted","severity":"critical"}'
+```
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | /incidents | Latest 50 records, paginate with ?before=ID |
+| GET | /incidents/{id} | Plan, status and timeline |
+| POST | /incidents/{id}/reassess | Queue another investigation |
+| POST | /incidents/{id}/attempts | Submit runbook, steps, cause (strings) and worked (boolean) |
+
+## Operations and testing
+
+Run one process per database. RELAY_DB defaults to relay.sqlite3. Back up with SQLite's backup API. The worker polls every second and processes jobs serially. PORT defaults to 8080 and RELAY_HOST to loopback. Use a supervised process, restrictive filesystem permissions, encrypted storage and a private TLS proxy with request size and rate limits. This is a shared-token, single-team service without per-user audit attribution or high availability.
+
+Run `python -m unittest` against temporary databases. Tests simulate Hindsight outages and recovery. Check real provider access separately before relying on AI results.
