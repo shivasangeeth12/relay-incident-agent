@@ -1,0 +1,61 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Relay • Incident response</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#16263b;font:15px/1.55 system-ui}header{background:#11253b;color:white;padding:18px 6%;display:flex;align-items:center;gap:15px}strong{font-size:22px}header span{margin-left:auto;color:#86ead0}main{max-width:1120px;margin:auto;padding:36px 5%}h1{font-size:36px;letter-spacing:-1.6px;margin:0}h2{font-size:20px;margin:0 0 16px}p{margin:5px 0 18px;color:#51627a;white-space:pre-wrap}article,section{background:white;border:1px solid #dce2ea;border-radius:15px;padding:24px;margin-bottom:18px}div.grid{display:grid;grid-template-columns: 2fr 3fr;gap:20px}input,textarea,select,button{font:inherit;padding:11px;border:1px solid #ccd6e1;border-radius:8px;width:100%;margin:6px 0 15px}textarea{min-height:95px;resize:vertical}button{background:#116958;color:white;border:none;cursor:pointer;font-weight:650}button:hover{background:#10483e}button:disabled{opacity:.55}summary{cursor:pointer;font-weight:650;margin-bottom:10px}small,label{font-weight:650}small{color:#14715f;letter-spacing:1px}section{background:#ecfaf5;border-color:#afe2d1}.warn,#error{color:#af421d}details{border-top:1px solid #dde5ec;padding-top:12px;margin-top:12px}body{overflow-wrap:anywhere}@media(max-width:720px){div.grid{display:block}header{font-size:12px}}
+</style>
+<header><strong>⚡ Relay</strong> Incident response <span id=mode></span></header>
+<main><small>ON-CALL WORKSPACE</small><h1>Investigate an incident</h1><p>Find similar failures and check which runbooks helped. All actions require human review.</p>
+<div id=error role=alert></div><div class=grid><article><h2>Incident details</h2>
+<form id=incident><label>Service<input name=service required placeholder=Checkout></label><label>Symptoms or log excerpt<textarea required name=symptoms placeholder="503 spike, database pool exhausted"></textarea></label>
+<small>Remove secrets and personal data first.</small><button>Investigate →</button></form>
+<details id=post><summary>Record a post-mortem</summary>
+<form id=report><label>Confirmed root cause<input name=cause required></label><label>Runbook name<input name=runbook required></label><label>Steps, impact and verification<textarea name=steps required></textarea></label><label>Outcome<select name=worked><option value=yes>Resolved</option><option value=no>Did not resolve</option></select></label><button>Save and reassess</button></form></details>
+</article><div><article id=result aria-live=polite><h2>Response plan</h2><p>Enter the affected service and symptoms to search incident memory.</p></article><article id=archive></article></div></div></main>
+<script>
+const $=id=>document.getElementById(id), form=$('incident'), report=$('report')
+function add(parent,tag,value,cls=''){
+ const el=document.createElement(tag);el.textContent=value;el.className=cls;parent.append(el);return el
+}
+async function api(path,data){
+ const res=await fetch(path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})
+ const body=await res.json();if(!res.ok)throw Error(body);return body
+}
+function showCase(parent,r){
+ const item=add(parent,'details','')
+ add(item,'summary',r.service+' · '+r.runbook+' — '+(r.worked?'Resolved':'Failed'),r.worked?'':'warn')
+ add(item,'small',new Date(r.time).toLocaleString())
+ add(item,'p',r.symptoms+'\nCause • '+r.cause+'\n'+r.steps)
+}
+async function refresh(){
+ const {rows,mode}=await api('/history'), box=$('archive')
+ $('mode').textContent='● '+mode;box.replaceChildren();add(box,'h2','Incident log · '+rows.length)
+ rows.forEach(r=>showCase(box,r))
+}
+async function run(save){
+ if(!form.reportValidity())return
+ const data=Object.fromEntries(new FormData(form)), box=$('result')
+ $('error').textContent='';box.textContent='Searching incident memory…'
+ document.querySelectorAll('button').forEach(b=>b.disabled=true)
+ try{
+ if(save){
+ const record=Object.fromEntries(new FormData(report))
+ await api('/resolve',{...data,...record,worked:record.worked==='yes'})
+ report.reset();$('post').open=false;await refresh()
+ }
+ const r=await api('/triage',data);box.replaceChildren()
+ add(box,'small',r.cases.length+' LOCAL MATCHES')
+ if(r.advice){add(box,'h2','Hindsight assessment');add(box,'p',r.advice)}
+ if(r.pick){
+ const plan=add(box,'section','')
+ add(plan,'small','SUGGESTED RUNBOOK');add(plan,'h2',r.pick.runbook)
+ add(plan,'b','Possible cause');add(plan,'p',r.pick.cause);add(plan,'b','Previously effective steps');add(plan,'p',r.pick.steps)
+ }else{add(box,'h2','No clear local winner');add(box,'p','Check recent changes, service health and dependency errors. Escalate to the service owner if impact continues.')}
+ for(const [name,[wins,total]] of Object.entries(r.stats))add(box,'div',name+' · '+wins+' of '+total+' resolved',wins*2<=total?'warn':'')
+ for(const c of r.cases.filter(c=>!c.worked))add(box,'p','Past failure • '+c.runbook+'\n'+c.steps,'warn')
+ r.facts.forEach(f=>add(box,'p','Hindsight memory • '+f))
+ r.cases.forEach(c=>showCase(box,c))
+ }catch(e){box.textContent=e.message}finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+form.onsubmit=e=>{e.preventDefault();run(false)}
+report.onsubmit=e=>{e.preventDefault();run(true)}
+refresh().catch(e=>$('error').textContent=e.message)
+</script></html>
