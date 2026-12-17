@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: relay-incident-agent
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: python agent.py
+    healthCheckPath: /health
+    disk:
+      name: incidents
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.10"
+      - key: RELAY_HOST
+        value: 0.0.0.0
+      - key: RELAY_DB
+        value: /var/data/relay.sqlite3
+      - key: RELAY_TOKEN
+        generateValue: true
+      - key: RELAY_WEBHOOK_TOKEN
+        generateValue: true
+      - key: HINDSIGHT_URL
+        sync: false
+      - key: HINDSIGHT_API_KEY
+        sync: false
+      - key: HINDSIGHT_BANK
+        value: relay-incidents

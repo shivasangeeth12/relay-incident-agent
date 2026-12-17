@@ -77,6 +77,6 @@ Run `python -m unittest` against temporary databases. Tests simulate Hindsight o
 
 ## Render deployment
 
-[Open the Render Blueprint](https://render.com/deploy?repo=https://github.com/shivasangeeth12/relay-incident-agent). The Starter instance and 1 GB persistent disk incur charges. Review the price before approving. Enter your Hindsight API base URL and key only in Render's secret fields. Use a dedicated relay-incidents bank. Retrieve the generated RELAY_TOKEN from the service's environment to unlock the dashboard. Keep it private. The /health endpoint checks database access only. Confirm Hindsight separately by recording a sanitized recovery, waiting for synchronization and investigating a related case.
+[Open the Render Blueprint](https://render.com/deploy?repo=https://github.com/shivasangeeth12/relay-incident-agent). The default free service uses temporary storage. Restarts, spin-downs and redeployments can erase incidents and queued outcomes. For persistent storage choose render-persistent.yaml instead, which incurs charges. Set HINDSIGHT_URL and HINDSIGHT_API_KEY in Render’s Environment settings to enable AI memory. Use a dedicated relay-incidents bank. Retrieve the generated RELAY_TOKEN from the service's environment to unlock the dashboard. Keep it private. The /health endpoint checks database access only. Confirm Hindsight separately by recording a sanitized recovery, waiting for synchronization and investigating a related case.
 
 [See the incident walkthrough and pitch](docs/README.md)
