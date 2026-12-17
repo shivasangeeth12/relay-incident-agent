@@ -33,6 +33,8 @@ def init():
     with db() as c:
         c.executescript("""
   PRAGMA journal_mode=WAL;
+  CREATE TABLE IF NOT EXISTS identity(singleton INTEGER PRIMARY KEY, namespace TEXT);
+  INSERT OR IGNORE INTO identity VALUES(1, lower(hex(randomblob(16))));
   CREATE TABLE IF NOT EXISTS incidents(
     id INTEGER PRIMARY KEY, service TEXT, symptoms TEXT, severity TEXT,
     source TEXT UNIQUE, opened INTEGER, closed INTEGER, revision INTEGER DEFAULT 1,
@@ -134,7 +136,7 @@ def process():
     now = int(time.time())
     with db() as c:
         job = c.execute(
-            """SELECT a.*,i.service,i.symptoms,i.severity FROM attempts a JOIN incidents i ON i.id=a.incident
+            """SELECT a.*,i.service,i.symptoms,i.severity,(SELECT namespace FROM identity WHERE singleton=1) AS namespace FROM attempts a JOIN incidents i ON i.id=a.incident
    WHERE synced=0 AND a.retry<=? ORDER BY a.id LIMIT 1""",
             (now,),
         ).fetchone()
@@ -146,7 +148,7 @@ def process():
         try:
             client.retain(
                 bank_id=BANK,
-                document_id=f"relay-{job['id']}",
+                document_id=f"relay-{job['namespace']}-{job['id']}",
                 content=json.dumps({**dict(job), "worked": bool(job["worked"])}),
                 context="Incident response outcome. Only worked=true confirms a recovery.",
             )
