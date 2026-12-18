@@ -257,7 +257,7 @@ async function refresh(){
  $('login').hidden=true;$('workspace').hidden=false
  tabs.forEach(t=>t.hidden=false)
  $('logout').hidden=!operator
- $('mode').textContent=!operator?'Saved in this browser profile · Visible to anyone using this profile · Cloud AI off':data.configured?'Hindsight configured · '+data.waiting+' unsynced':'Operator workspace · Hindsight offline'
+ $('mode').textContent=!operator?'Saved in this browser profile · Visible to anyone using this profile · Cloud AI off':data.configured?'Hindsight startup check: '+data.memory_status+' · '+data.waiting+' unsynced':'Operator workspace · Hindsight offline'
  const list=$('list');list.replaceChildren()
  if(!data.items.length){
  add(list,'h2',before?'No older incidents':'No incidents yet')

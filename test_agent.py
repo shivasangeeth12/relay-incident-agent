@@ -76,3 +76,14 @@ class Test(unittest.TestCase):
         a.process()
         self.assertEqual(a.listing()["waiting"], 0)
         self.assertEqual(a.detail(2)["plan"]["advice"], "Check latency")
+
+class MemoryCheck(unittest.TestCase):
+    def test_bank_probe(self):
+        from unittest.mock import patch
+        with patch.object(a, "client") as sdk:
+            sdk.get_bank_config.return_value = {}
+            self.assertEqual(a.check_memory(), "connected")
+            sdk.get_bank_config.assert_called_once_with(bank_id=a.BANK)
+            sdk.get_bank_config.side_effect = TimeoutError("private")
+            self.assertEqual(a.check_memory(), "connection failed")
+            sdk.retain.assert_not_called()

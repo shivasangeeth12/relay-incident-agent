@@ -192,7 +192,29 @@ def process():
     return bool(row or (job and client))
 
 
+def check_memory():
+    """Check bank access without logging credentials, bank names or response data."""
+    if not client:
+        return "offline"
+    try:
+        config = client.get_bank_config(bank_id=BANK)
+        if not isinstance(config, dict):
+            return "unexpected response"
+        return "connected"
+    except Exception as error:
+        status = getattr(error, "status", None)
+        return {401: "unauthorized", 403: "access denied", 404: "bank or endpoint missing"}.get(
+            status, "connection failed"
+        )
+
+
+memory_status = "checking"
+
+
 def worker(stop):
+    global memory_status
+    memory_status = check_memory()
+    logging.getLogger("uvicorn.error").info("Relay memory check: %s", memory_status)
     while not stop.is_set():
         try:
             if process():
@@ -266,7 +288,7 @@ def home():
 def listing(before: int = 9223372036854775807):
     with db() as c:
         return dict(
-            configured=bool(URL),
+            configured=bool(URL), memory_status=memory_status,
             waiting=c.execute(
                 "SELECT count(*) FROM attempts WHERE synced=0"
             ).fetchone()[0],
