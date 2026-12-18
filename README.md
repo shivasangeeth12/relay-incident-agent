@@ -16,7 +16,7 @@ export RELAY_WEBHOOK_TOKEN="$(python -c 'import secrets; print(secrets.token_url
 python agent.py
 ```
 
-Open http://127.0.0.1:8080 and use the value of RELAY_TOKEN to unlock the workspace. Store tokens in a secret manager for restarts. The service starts empty. No records are loaded from the previous JSON prototype.
+Visitors open http://127.0.0.1:8080 directly. Guest incidents live in browser storage shared by that browser profile. Clear them before leaving a shared device. For server incidents and Hindsight open http://127.0.0.1:8080/?operator and use the value of RELAY_TOKEN to unlock the workspace. Store tokens in a secret manager for restarts. The service starts empty. No records are loaded from the previous JSON prototype.
 
 ## Configure Hindsight
 
